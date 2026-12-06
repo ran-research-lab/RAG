@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# macOS
+.DS_Store
+
+# QGIS backups, lock files and auxiliary files
+*.qgs~
+*.qgz~
+*.qgd
+*.qgs.bak
+*.qgz.bak
+*.lock
+
+# Editor files
+.vscode/
+.idea/
+*.swp
+
+# Real landslide data: not ours to publish, keep it out of the repository
+EGU.zip
+landslides_attachments.zip
+*.gpkg
+*.gpkg-shm
+*.gpkg-wal
+
+# Script outputs and scratch files
+_scratch/
+chain/
