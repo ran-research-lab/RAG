@@ -2,3 +2,4 @@ export APP=/Applications/QGIS-final-4_2_3.app
 export PROJ_DATA="$APP/Contents/Resources/qgis/proj" 
 export PROJ_LIB="$PROJ_DATA" 
 export PYTHONPATH="$APP/Contents/Resources/python3.12:$APP/Contents/Resources/python3.12/lib-dynload:$APP/Contents/Resources/python3.12/site-packages:$APP/Contents/Resources/qgis/python:$APP" 
+alias qo='open -a "/Applications/QGIS-final-4_2_3.app"'

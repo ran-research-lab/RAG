@@ -11,7 +11,7 @@ sys.path.append(f"{APP}/Contents/Resources/qgis/python/plugins")
 
 from qgis.core import (QgsApplication, QgsVectorLayer, QgsVectorFileWriter,
                        QgsCoordinateTransformContext, QgsFeature, QgsField,
-                       QgsSpatialIndex, QgsGeometry)
+                       QgsSpatialIndex, QgsGeometry, NULL)
 from qgis.PyQt.QtCore import QVariant
 
 QgsApplication.setPrefixPath(f"{APP}/Contents/MacOS", True)
@@ -113,12 +113,12 @@ def fmt(prov):
 
 
 class Pool:
-    """A list of (geometry, provenance) pairs with a spatial index for lookups."""
+    """A list of (geometry, provenance, set) items with a spatial index for lookups."""
 
     def __init__(self, items):
         self.items = items
         self.index = QgsSpatialIndex()
-        for i, (g, _) in enumerate(items):
+        for i, (g, _, _) in enumerate(items):
             f = QgsFeature(i)
             f.setGeometry(g)
             self.index.addFeature(f)
@@ -137,7 +137,7 @@ def prov_from(geom, rules):
     area = geom.area()
     for pool, mode in rules:
         for i in pool.candidates(geom):
-            g, p = pool.items[i]
+            g, p, _ = pool.items[i]
             if mode == "area":
                 if g.intersection(geom).area() > OVERLAP_FRAC * area:
                     out |= p
@@ -147,47 +147,52 @@ def prov_from(geom, rules):
 
 
 def items_from_file(path, rules):
-    """Read a layer file as (geometry, provenance) pairs using the given rules."""
+    """Read a layer file as (geometry, provenance, set) items using the given rules.
+
+    The set comes from the file's `set` column. A file without that column (or
+    a feature with an empty value) is a first-year file, so its set is 'singles'.
+    """
     layer = QgsVectorLayer(path, "x", "ogr")
+    set_idx = layer.fields().indexOf("set")
     out = []
     for f in layer.getFeatures():
         g = f.geometry()
-        out.append((g, prov_from(g, rules)))
+        s = f.attribute(set_idx) if set_idx >= 0 else None
+        if s is None or s == NULL or s == "":
+            s = "singles"
+        out.append((g, prov_from(g, rules), s))
     return out
 
 
-def write_items(items, name, crs, path=None, sets=None):
-    """Write (geometry, provenance) pairs as one layer.
+def with_set(items, s):
+    """The same items, all with set name s."""
+    return [(g, p, s) for g, p, _ in items]
 
-    Fields: label (the layer name), src_fids (source feature IDs), AREA.
-    If `sets` is given (one entry per item: 'hm', 'ove', 'non' or 'singles'),
-    a field `set` records which set each piece comes from.
+
+def write_items(items, name, crs, path=None):
+    """Write (geometry, provenance, set) items as one layer.
+
+    Fields: label (the layer name), src_fids (source feature IDs), AREA,
+    set ('hm', 'ove', 'non' or 'singles').
     Writes to the single GeoPackage unless `path` is given.
     """
     if not items:
         return
-    if sets is not None and len(sets) != len(items):
-        raise ValueError(f"{name}: {len(sets)} set labels for {len(items)} items")
     target = path or GPKG
     mem = QgsVectorLayer("Polygon", safe(name), "memory")
     mem.setCrs(crs)
-    fields = [
+    mem.dataProvider().addAttributes([
         QgsField("label", QVariant.String),
         QgsField("src_fids", QVariant.String),
         QgsField("AREA", QVariant.Double),
-    ]
-    if sets is not None:
-        fields.append(QgsField("set", QVariant.String))
-    mem.dataProvider().addAttributes(fields)
+        QgsField("set", QVariant.String),
+    ])
     mem.updateFields()
     feats = []
-    for i, (g, p) in enumerate(items):
+    for g, p, s in items:
         f = QgsFeature(mem.fields())
         f.setGeometry(g)
-        attrs = [name, fmt(p), g.area()]
-        if sets is not None:
-            attrs.append(sets[i])
-        f.setAttributes(attrs)
+        f.setAttributes([name, fmt(p), g.area(), s])
         feats.append(f)
     mem.dataProvider().addFeatures(feats)
     write_layer(mem, target, safe(name))
@@ -221,7 +226,7 @@ def orig_pool(yname, path):
         g = f.geometry()
         if not g.isGeosValid():
             g = g.makeValid()
-        items.append((g, frozenset({f"{yname}:{f.id()}"})))
+        items.append((g, frozenset({f"{yname}:{f.id()}"}), "singles"))
     return Pool(items)
 
 
@@ -246,7 +251,7 @@ produced.append(cur_name)
 alone = list(cur_items)                   # parts not yet intersected by any later year
 
 singles = alone
-seen_geoms = [g for g, _ in cur_items]
+seen_geoms = [g for g, _, _ in cur_items]
 
 
 
@@ -264,7 +269,7 @@ for k in range(1, N):
     produced.append(y_name) 
     Y_pool = Pool(Y_items)
 
-    seen_geoms += [g for g, _ in Y_items]
+    seen_geoms += [g for g, _, _ in Y_items]
     print(seen_geoms)
 
     # Overlay inputs must be files
@@ -283,18 +288,18 @@ for k in range(1, N):
     # Creo que aquí está el problema.
     # Y_pool.items are the items from the current year.
 
-    old_kept = [(g, p) for g, p in singles #alone
+    old_kept = [(g, p, s) for g, p, s in singles #alone
                 if not any(overlaps(g, Y_pool.items[i][0]) for i in Y_pool.candidates(g))]
 
     print("old_kept:", old_kept)
     
     # Year-k singletons: year-k parts that share no area with any earlier polygon
-    Y_lone = [(g, p) for g, p in Y_items
+    Y_lone = [(g, p, s) for g, p, s in Y_items
               if not any(overlaps(g, cur_pool.items[i][0]) for i in cur_pool.candidates(g))]
     print("Y_lone:", Y_lone)
     
     # Year-k overlaps: year-k part that are overlapped by other items
-    Y_over = [(g, p) for g, p in Y_items
+    Y_over = [(g, p, s) for g, p, s in Y_items
               if any(overlaps(g, cur_pool.items[i][0]) for i in cur_pool.candidates(g))]
 
     breakpoint()
@@ -327,7 +332,7 @@ for k in range(1, N):
     hm_items = items_from_file(clean(hm_raw, hm_name),
                                [(cur_pool, "area"), (Y_pool, "touch")])
     
-    #breakpoint()
+    breakpoint()
     # ove: cur ∩ Y
     ove_raw = run("native:intersection", {
         'INPUT': cur_file, 'OVERLAY': y_path, 'OUTPUT': sp(ove_name, "raw"),
@@ -350,6 +355,8 @@ for k in range(1, N):
 
     breakpoint()
 
+    # These layers keep the parent's set (read back from cur_file / over_file),
+    # i.e. the set the piece belonged to before this step.
     for nm, items in ((hm_name, hm_items), (ove_name, ove_items), (non_name, non_items)):
         write_items(items, nm, CRS)
         produced.append(nm)
@@ -357,10 +364,10 @@ for k in range(1, N):
     #breakpoint()
 
     # Union for the next step: hm + ove + non-ove + singletons (disjoint, same footprint)
-    new_items = hm_items + ove_items + non_items + singles
-    new_sets = (["hm"] * len(hm_items) + ["ove"] * len(ove_items)
-                + ["non"] * len(non_items) + ["singles"] * len(singles))
-    write_items(new_items, union_name, CRS, sets=new_sets)
+    # Each piece is tagged with the set it comes from in this step.
+    new_items = (with_set(hm_items, "hm") + with_set(ove_items, "ove")
+                 + with_set(non_items, "non") + with_set(singles, "singles"))
+    write_items(new_items, union_name, CRS)
     produced.append(union_name)
     cur_items = new_items
     cur_name = union_name
@@ -373,7 +380,7 @@ for k in range(1, N):
           f"(earlier {len(old_kept)}, {y_name} {len(Y_lone)}), "
           f"{union_name} = {len(cur_items)}")
 
-    got = sum(g.area() for g, _ in cur_items)
+    got = sum(g.area() for g, _, _ in cur_items)
     expected = QgsGeometry.unaryUnion(seen_geoms).area()
     status = "OK" if abs(got - expected) <= 1e-6 * max(expected, 1.0) else "MISMATCH"
     print(f"   area check [{status}]: collection {got:.6f} vs union {expected:.6f}")
