@@ -29,11 +29,11 @@ Processing.initialize()
 GDB = "/Users/rafaelarce/Downloads/GIS_RAFA/EGU_Landslides.gdb"
 GDB = "/Users/rafaelarce/uprrp/proyectosLocal/carla/landslides.gpkg"
 
-GDB = "./test_shapes.gdb"
+# GDB = "./test_shapes.gdb"
 
 LAYERS = ["landslides_1973", "landslides_1979", "landslides_1998", "landslides_2006"]
 
-LAYERS = ["y1", "y2", "y3", "y4"]
+# LAYERS = ["y1", "y2", "y3", "y4"]
 
 INPUTS = [f"{GDB}|layername={n}" for n in LAYERS]
 
@@ -167,6 +167,30 @@ def items_from_file(path, rules):
 def with_set(items, s):
     """The same items, all with set name s."""
     return [(g, p, s) for g, p, _ in items]
+
+
+NR = "-NR"   # suffix for pieces that no overlay polygon reached
+
+
+def nr(s):
+    """Set name s with the '-NR' suffix (added only once, never to 'singles')."""
+    return s if s == "singles" or s.endswith(NR) else s + NR
+
+
+def mark_not_reached(items, pool, reached):
+    """Rename items by whether any item in pool shares area with them.
+
+    Reached items get the set name `reached`; the others keep their old name
+    with '-NR' appended (see nr). Multipart geometries are split first, so
+    each part is judged on its own.
+    """
+    out = []
+    for g, p, s in items:
+        parts = g.asGeometryCollection() if g.isMultipart() else [g]
+        for part in parts:
+            hit = any(overlaps(part, pool.items[i][0]) for i in pool.candidates(part))
+            out.append((part, p, reached if hit else nr(s)))
+    return out
 
 
 def write_items(items, name, crs, path=None):
@@ -318,8 +342,12 @@ for k in range(1, N):
     print(f"About to do diff with {cur_file} and { y_path} ==> {hm_name}_raw")
     breakpoint()
     # hm: cur − Y − singletons
+    # cur pieces that a Y polygon intersects become 'hm'; the others keep their
+    # old set name with '-NR' appended (e.g. 'ove' -> 'ove-NR').
+    cur_hm_file = sp(hm_name, "cur_nr")
+    write_items(mark_not_reached(cur_items, Y_pool, "hm"), hm_name, CRS, path=cur_hm_file)
     hm_raw = run("native:difference", {
-        'INPUT': cur_file, 'OVERLAY': y_path, 'OUTPUT': sp(hm_name, "raw"),
+        'INPUT': cur_hm_file, 'OVERLAY': y_path, 'OUTPUT': sp(hm_name, "raw"),
     })
 
     print(f"sing_file: {sing_file}")
@@ -355,8 +383,8 @@ for k in range(1, N):
 
     breakpoint()
 
-    # These layers keep the parent's set (read back from cur_file / over_file),
-    # i.e. the set the piece belonged to before this step.
+    # The ove and non-ove layers keep the parent's set (read back from cur_file /
+    # over_file). The hm layer has 'hm' or '<old set>-NR' (see cur_hm_file).
     for nm, items in ((hm_name, hm_items), (ove_name, ove_items), (non_name, non_items)):
         write_items(items, nm, CRS)
         produced.append(nm)
@@ -364,8 +392,9 @@ for k in range(1, N):
     #breakpoint()
 
     # Union for the next step: hm + ove + non-ove + singletons (disjoint, same footprint)
-    # Each piece is tagged with the set it comes from in this step.
-    new_items = (with_set(hm_items, "hm") + with_set(ove_items, "ove")
+    # Each piece is tagged with the set it comes from in this step. hm pieces
+    # already carry 'hm' or '<old set>-NR' from cur_hm_file.
+    new_items = (hm_items + with_set(ove_items, "ove")
                  + with_set(non_items, "non") + with_set(singles, "singles"))
     write_items(new_items, union_name, CRS)
     produced.append(union_name)

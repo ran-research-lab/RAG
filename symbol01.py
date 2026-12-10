@@ -4,7 +4,7 @@ from qgis.core import QgsProject, QgsFillSymbol, QgsSingleSymbolRenderer
 
 path = "/Users/rafaelarce/uprrp/proyectosLocal/carla/RAG/singletonProject.qgz"
 
-path = "test_shapes.qgz"
+#path = "test_shapes.qgz"
 
 ok = QgsProject.instance().read(path)
 print("opened:", ok, QgsProject.instance().fileName())
