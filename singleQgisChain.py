@@ -1,3 +1,23 @@
+'''
+Given a GDB file and LAYERS. Determines the intersections between the polygons of the various layers.  
+In the original application, each layer represents a year. 
+The script outputs several files through it's execution:
+  y1_.._yn_singletons
+  y1_..yn_hm        
+  y1_..yn_ove       
+  y1_..yn_non_ove   
+  y1_..yn - contains the polygons from all of the above, classified as hm, ove, non_ove, singletons 
+
+  
+  +============+
+  | hm     ____|___
+  |       / ove|   \
+  +=======|====+    |
+          | non-ove |
+           \_______/
+'''
+
+
 import os
 import sys
 import shutil
@@ -287,17 +307,15 @@ for k in range(1, N):
     y_path = disjoint(INPUTS[k], y_name)
     Y_items = items_from_file(y_path, [(ORIG[k], "area")])
     write_items(Y_items, y_name, CRS)
-    print(f"y_name: {y_name}")
+
     
     # produced is a list that [y1,y2] during k = 1, [y1,y2,y3] during k=2, and so forth
     produced.append(y_name) 
     Y_pool = Pool(Y_items)
 
     seen_geoms += [g for g, _, _ in Y_items]
-    print(seen_geoms)
 
     # Overlay inputs must be files
-    print(f"cur_name: {cur_name}")
     cur_file = sp(cur_name, "cur")
     write_items(cur_items, cur_name, CRS, path=cur_file)
     cur_pool = Pool(cur_items)
@@ -315,22 +333,18 @@ for k in range(1, N):
     old_kept = [(g, p, s) for g, p, s in singles #alone
                 if not any(overlaps(g, Y_pool.items[i][0]) for i in Y_pool.candidates(g))]
 
-    print("old_kept:", old_kept)
     
     # Year-k singletons: year-k parts that share no area with any earlier polygon
     Y_lone = [(g, p, s) for g, p, s in Y_items
               if not any(overlaps(g, cur_pool.items[i][0]) for i in cur_pool.candidates(g))]
-    print("Y_lone:", Y_lone)
     
     # Year-k overlaps: year-k part that are overlapped by other items
     Y_over = [(g, p, s) for g, p, s in Y_items
               if any(overlaps(g, cur_pool.items[i][0]) for i in cur_pool.candidates(g))]
 
-    breakpoint()
+
     singles = old_kept + Y_lone
     alone = old_kept + Y_items             # candidates for later steps
-
-    #breakpoint()
 
     sing_file = None
     if singles:
@@ -339,8 +353,7 @@ for k in range(1, N):
         write_items(singles, sing_name, CRS)
         produced.append(sing_name)
 
-    print(f"About to do diff with {cur_file} and { y_path} ==> {hm_name}_raw")
-    breakpoint()
+
     # hm: cur − Y − singletons
     # cur pieces that a Y polygon intersects become 'hm'; the others keep their
     # old set name with '-NR' appended (e.g. 'ove' -> 'ove-NR').
@@ -350,8 +363,6 @@ for k in range(1, N):
         'INPUT': cur_hm_file, 'OVERLAY': y_path, 'OUTPUT': sp(hm_name, "raw"),
     })
 
-    print(f"sing_file: {sing_file}")
-    breakpoint()
 
     if sing_file:
         hm_raw = run("native:difference", {
@@ -360,7 +371,6 @@ for k in range(1, N):
     hm_items = items_from_file(clean(hm_raw, hm_name),
                                [(cur_pool, "area"), (Y_pool, "touch")])
     
-    breakpoint()
     # ove: cur ∩ Y
     ove_raw = run("native:intersection", {
         'INPUT': cur_file, 'OVERLAY': y_path, 'OUTPUT': sp(ove_name, "raw"),
@@ -368,7 +378,6 @@ for k in range(1, N):
     ove_items = items_from_file(clean(ove_raw, ove_name),
                                 [(cur_pool, "area"), (Y_pool, "area")])
 
-    #breakpoint()
     # non-ove: Y_over − cur. Year-k parts with no earlier overlap are singletons instead.
     if Y_over:
         over_file = sp(non_name, "over")
@@ -381,7 +390,6 @@ for k in range(1, N):
     else:
         non_items = []
 
-    breakpoint()
 
     # The ove and non-ove layers keep the parent's set (read back from cur_file /
     # over_file). The hm layer has 'hm' or '<old set>-NR' (see cur_hm_file).
@@ -389,7 +397,6 @@ for k in range(1, N):
         write_items(items, nm, CRS)
         produced.append(nm)
 
-    #breakpoint()
 
     # Union for the next step: hm + ove + non-ove + singletons (disjoint, same footprint)
     # Each piece is tagged with the set it comes from in this step. hm pieces
@@ -401,8 +408,6 @@ for k in range(1, N):
     cur_items = new_items
     cur_name = union_name
 
-    print("cur_items:" , cur_items)
-    breakpoint()
 
     print(f"Step {k}: {hm_name} = {len(hm_items)}, {ove_name} = {len(ove_items)}, "
           f"{non_name} = {len(non_items)}, {sing_name} = {len(singles)} "
@@ -414,7 +419,6 @@ for k in range(1, N):
     status = "OK" if abs(got - expected) <= 1e-6 * max(expected, 1.0) else "MISMATCH"
     print(f"   area check [{status}]: collection {got:.6f} vs union {expected:.6f}")
 
-    breakpoint()
 
 shutil.rmtree(SCRATCH, ignore_errors=True)
 
