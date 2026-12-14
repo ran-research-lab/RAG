@@ -8,13 +8,24 @@ The script outputs several files through it's execution:
   y1_..yn_non_ove   
   y1_..yn - contains the polygons from all of the above, classified as hm, ove, non_ove, singletons 
 
-  
-  +============+
-  | hm     ____|___
-  |       / ove|   \
-  +=======|====+    |
-          | non-ove |
-           \_______/
+  Naming convention. Assuming the rectangle is year1 and "circle" is year2.  On y1_y2
+
+  +=================+
+  | hm      ________|_
+  |        / ove    |  \
+  +=======|=========+   |
+          | non-ove     |
+           \___________/
+
+  Naming convention.  On y1_y2_y3 if no polygon in y3 intersects those two, then
+
+  +=================+
+  | hm-NR   ________|_
+  |        / ove-NR |  \
+  +=======|=========+   |
+          | non-ove-NR  |
+           \___________/
+           
 '''
 
 
@@ -46,18 +57,15 @@ Processing.initialize()
 # ---------------------------------------------------------------------------
 # Inputs: one entry per year, in order (Y1 ... YN)
 # ---------------------------------------------------------------------------
-GDB = "/Users/rafaelarce/Downloads/GIS_RAFA/EGU_Landslides.gdb"
 GDB = "/Users/rafaelarce/uprrp/proyectosLocal/carla/landslides.gpkg"
-
 # GDB = "./test_shapes.gdb"
-
 LAYERS = ["landslides_1973", "landslides_1979", "landslides_1998", "landslides_2006"]
-
 # LAYERS = ["y1", "y2", "y3", "y4"]
+OUT_DIR = "./tmp/chain"
+
 
 INPUTS = [f"{GDB}|layername={n}" for n in LAYERS]
 
-OUT_DIR = "/Users/rafaelarce/tmp/chain"
 os.makedirs(OUT_DIR, exist_ok=True)
 GPKG = f"{OUT_DIR}/landslide_chain.gpkg"   # the single output file
 SCRATCH = f"{OUT_DIR}/_scratch"            # intermediate files, deleted at the end
